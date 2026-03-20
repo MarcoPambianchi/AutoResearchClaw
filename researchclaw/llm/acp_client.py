@@ -253,13 +253,25 @@ class ACPClient:
                 prompt_bytes,
             )
 
-        last_exc: RuntimeError | None = None
+        last_exc: RuntimeError | TimeoutError | None = None
         for attempt in range(1 + self._MAX_RECONNECT_ATTEMPTS):
             self._ensure_session()
             try:
                 if use_file:
                     return self._send_prompt_via_file(acpx, prompt)
                 return self._send_prompt_cli(acpx, prompt)
+            except subprocess.TimeoutExpired as exc:
+                last_exc = TimeoutError(
+                    f"ACP prompt timed out after {self.config.timeout_sec}s"
+                )
+                last_exc.__cause__ = exc
+                if attempt < self._MAX_RECONNECT_ATTEMPTS:
+                    logger.warning(
+                        "ACP prompt timed out (attempt %d/%d), reconnecting...",
+                        attempt + 1,
+                        self._MAX_RECONNECT_ATTEMPTS,
+                    )
+                    self._force_reconnect()
             except RuntimeError as exc:
                 if not any(pat in str(exc) for pat in self._RECONNECT_ERRORS):
                     raise
